@@ -2,6 +2,10 @@
 
 An AI agent that reads pipeline failures from Databricks, diagnoses each one with an LLM, and stores the root cause and suggested fix. It is exposed through a FastAPI backend, a web portal, and MCP tools.
 
+## Portal
+
+![Pipeline Monitor portal](docs/portal.png)
+
 ## Architecture
 
 ```mermaid
