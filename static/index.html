@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pipeline Monitor</title>
+<style>
+  :root { --navy:#0B1F3A; --panel:#12294A; --line:#1F3A63; --orange:#F28C28; --cream:#F5EBDD; --muted:#9FB0C8; --red:#E5534B; --amber:#E3B341; --green:#3FB950; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--navy); color:var(--cream); font-family:Segoe UI, Arial, sans-serif; }
+  header { display:flex; justify-content:space-between; align-items:center; padding:18px 28px; border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:20px; }
+  header h1 span { color:var(--orange); }
+  button { background:var(--orange); color:var(--navy); border:0; padding:10px 18px; border-radius:6px; font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:default; }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; padding:20px 28px 0; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px 18px; }
+  .card .n { font-size:28px; font-weight:700; color:var(--orange); }
+  .card .l { color:var(--muted); font-size:13px; }
+  main { display:grid; grid-template-columns:380px 1fr; gap:14px; padding:20px 28px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:16px; }
+  .panel h2 { margin:0 0 12px; font-size:14px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+  .item { padding:12px; border:1px solid var(--line); border-radius:6px; margin-bottom:8px; cursor:pointer; }
+  .item:hover, .item.active { border-color:var(--orange); }
+  .item .t { font-weight:600; }
+  .item .s { color:var(--muted); font-size:12px; margin-top:4px; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:700; margin-right:6px; color:var(--navy); }
+  .high { background:var(--red); } .medium { background:var(--amber); } .low { background:var(--green); }
+  .row { margin-bottom:16px; }
+  .row .k { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.06em; margin-bottom:4px; }
+  .row .v { line-height:1.5; }
+  .empty { color:var(--muted); }
+   .ask { display:flex; gap:10px; padding:0 28px 8px; }
+  .ask input { flex:1; background:var(--panel); border:1px solid var(--line); color:var(--cream); padding:12px; border-radius:6px; font-size:14px; }
+  .ask input:focus { outline:none; border-color:var(--orange); }
+  #answer { margin:0 28px 28px; padding:14px 16px; background:var(--panel); border:1px solid var(--line); border-radius:8px; line-height:1.5; display:none; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Pipeline <span>Monitor</span> Agent</h1>
+  <button id="run">Run agent</button>
+</header>
+
+<section class="stats">
+  <div class="card"><div class="n" id="s-total">0</div><div class="l">Total failures</div></div>
+  <div class="card"><div class="n" id="s-high">0</div><div class="l">High severity</div></div>
+  <div class="card"><div class="n" id="s-diag">0</div><div class="l">Diagnosed</div></div>
+</section>
+
+<main>
+  <div class="panel"><h2>Failure feed</h2><div id="list"></div></div>
+  <div class="panel"><h2>Diagnosis</h2><div id="detail" class="empty">Select a failure to see its diagnosis.</div></div>
+</main>
+<section class="ask">
+  <input id="q" placeholder="Ask the agent, e.g. Which failures are high severity?">
+  <button id="ask">Ask</button>
+</section>
+<div id="answer"></div>
+<script>
+let failures = [], selected = null;
+const $ = id => document.getElementById(id);
+const esc = s => { const d = document.createElement('div'); d.textContent = s ?? ''; return d.innerHTML; };
+
+async function load() {
+  const r = await fetch('/failures');
+  failures = await r.json();
+  if (!selected && failures.length) selected = failures[0].failure_id;
+  render();
+}
+
+function render() {
+  $('s-total').textContent = failures.length;
+  $('s-high').textContent = failures.filter(f => f.severity === 'high').length;
+  $('s-diag').textContent = failures.filter(f => f.root_cause).length;
+
+  $('list').innerHTML = failures.map(f => `
+    <div class="item ${f.failure_id === selected ? 'active' : ''}" onclick="pick('${esc(f.failure_id)}')">
+      <div class="t"><span class="badge ${esc(f.severity)}">${esc(f.severity)}</span>${esc(f.pipeline_name)}</div>
+      <div class="s">${esc(f.error_type)} · ${esc(f.source_system)}</div>
+    </div>`).join('') || '<div class="empty">No failures.</div>';
+
+  const f = failures.find(x => x.failure_id === selected);
+  if (!f) return;
+  $('detail').className = '';
+  $('detail').innerHTML = `
+    <div class="row"><div class="k">Pipeline</div><div class="v">${esc(f.pipeline_name)} (${esc(f.source_system)})</div></div>
+    <div class="row"><div class="k">Error</div><div class="v">${esc(f.error_type)}: ${esc(f.error_message)}</div></div>
+    <div class="row"><div class="k">Root cause</div><div class="v">${esc(f.root_cause) || 'Not diagnosed yet'}</div></div>
+    <div class="row"><div class="k">Suggested fix</div><div class="v">${esc(f.suggested_fix) || 'Not diagnosed yet'}</div></div>
+    <div class="row"><div class="k">Confidence</div><div class="v">${esc(f.confidence) || '-'}</div></div>`;
+}
+
+function pick(id) { selected = id; render(); }
+
+$('run').onclick = async () => {
+  $('run').disabled = true; $('run').textContent = 'Running...';
+  try { await fetch('/run-agent', { method: 'POST' }); await load(); }
+  finally { $('run').disabled = false; $('run').textContent = 'Run agent'; }
+};
+
+async function askAgent() {
+  const q = $('q').value.trim();
+  if (!q) return;
+  $('ask').disabled = true; $('ask').textContent = 'Thinking...';
+  try {
+    const r = await fetch('/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q }) });
+    const d = await r.json();
+    $('answer').style.display = 'block';
+    $('answer').textContent = d.answer || 'No answer returned.';
+  } finally { $('ask').disabled = false; $('ask').textContent = 'Ask'; }
+}
+$('ask').onclick = askAgent;
+$('q').addEventListener('keydown', e => { if (e.key === 'Enter') askAgent(); });
+
+load();
+</script>
+</body>
+</html>
